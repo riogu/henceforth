@@ -210,7 +210,7 @@ impl Dumpable for UnresolvedExpression {
                 let items: Vec<ColoredString> = elements.iter().map(|expr| arena.get_unresolved_expr(*expr).dump(arena)).collect();
                 ColoredString::from(format!(
                     "{}\n\t{}\n{}\n\t{}",
-                    "ArrayLiteral:".red(),
+                    "Array Literal:".red(),
                     "[".custom_color(CustomColor::new(129, 137, 150)),
                     indent_list(&items),
                     "]".custom_color(CustomColor::new(129, 137, 150))

@@ -108,6 +108,10 @@ impl CompileError for ParserError {
     fn snippets(&self) -> Vec<Snippet> {
         vec![Snippet { path: self.path.clone(), labels: vec![Label { span: self.span, message: None }] }]
     }
+
+    fn get_span(&self) -> Span {
+        self.span
+    }
 }
 
 impl_display_for_error!(ParserError);

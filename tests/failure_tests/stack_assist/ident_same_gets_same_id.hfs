@@ -2,6 +2,6 @@ fn main: () -> () {
 	let x: i32;
 	@(5) &= x;
 	@( #(post = a b) { x x } ) //? ERROR "stack assertion failed"
-	//? HINT "try adding {{*}}" @[^1]
+	//? HINT "try changing {{*}}" @[^1]
 	@pop_all
 }

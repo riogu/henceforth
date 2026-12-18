@@ -1,5 +1,5 @@
 fn main: () -> () {
 	@( #(post = a b) { "test" "test" } ) //? ERROR "stack assertion failed"
-	//? HINT "try adding {{*}}" @[^1]
+	//? HINT "try changing {{*}}" @[^1]
 	@pop_all
 }

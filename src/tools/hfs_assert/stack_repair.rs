@@ -14,7 +14,7 @@ pub enum Insertable {
 fn show(with: &Insertable) -> String {
     match with {
         Insertable::StackKeyword(k) => k.clone(),
-        Insertable::Fresh => "a value".to_string(),
+        Insertable::Fresh => "<any value>".to_string(),
     }
 }
 
@@ -70,15 +70,19 @@ impl StackRepair {
                 }
                 edits.pop();
 
-                if pos < n
-                    && matches!(self.body[pos], StackBlockExpression::StackKeyword(..))
-                    && matches!(with, Insertable::StackKeyword(_))
-                {
-                    edits.push(Correction::Replace { pos, with: with.clone() });
-                    if let Some(r) = self.dfs(pos + 1, budget - 1, edits) {
-                        return Some(r);
+                if pos < n {
+                    let is_expr = matches!(self.body[pos], StackBlockExpression::Expr(..));
+                    let allowed = match &with {
+                        Insertable::StackKeyword(_) => true,
+                        Insertable::Fresh => is_expr,
+                    };
+                    if allowed {
+                        edits.push(Correction::Replace { pos, with: with.clone() });
+                        if let Some(r) = self.dfs(pos + 1, budget - 1, edits) {
+                            return Some(r);
+                        }
+                        edits.pop();
                     }
-                    edits.pop();
                 }
             }
         }
@@ -103,13 +107,14 @@ impl StackRepair {
                 break;
             }
             let replaced = edits.iter().find_map(|e| match e {
-                Correction::Replace { pos, with: Insertable::StackKeyword(k) } if *pos == i => Some(k.clone()),
+                Correction::Replace { pos, with } if *pos == i => Some(with.clone()),
                 _ => None,
             });
             out.push(match (&self.body[i], replaced) {
-                (StackBlockExpression::StackKeyword(..), Some(k)) => Step::Keyword(k),
+                (_, Some(Insertable::Fresh)) => Step::Effect { pops: 0, pushes: 1 },
+                (_, Some(Insertable::StackKeyword(k))) => Step::Keyword(k),
                 (StackBlockExpression::StackKeyword(k, _), None) => Step::Keyword(k.clone()),
-                (StackBlockExpression::Expr(e, _), _) => match e {
+                (StackBlockExpression::Expr(e, _), None) => match e {
                     Expression::Literal(_) | Expression::Identifier(_) => {
                         let next = consts.len() as u32;
                         let id = *consts.entry(format!("{:?}", e)).or_insert(next);

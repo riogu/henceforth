@@ -182,13 +182,6 @@ impl StackRepair {
                 }
             }
         }
-        let mut vals: Vec<_> = bind.values().collect();
-        let len = vals.len();
-        vals.sort_by_key(|v| match v {
-            Val::Fresh(n) => *n,
-            _ => 0,
-        });
-        vals.dedup();
         let distinct: std::collections::HashSet<_> = bind.values().collect();
         distinct.len() == bind.len()
     }

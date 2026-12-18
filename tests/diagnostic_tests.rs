@@ -6,11 +6,11 @@ use henceforth::{
 };
 use libtest_mimic::{Arguments, Failed, Trial};
 
-const FAILURE_TESTS_FOLDERS: &[(&str, Phase)] = &[
-    ("tests/failure_tests/lexer", Phase::Lexer),
-    ("tests/failure_tests/stack_analyzer", Phase::StackAnalyzer),
-    ("tests/failure_tests/parser", Phase::Parser),
-    ("tests/failure_tests/stack_assist", Phase::StackAssist),
+const FAILURE_TESTS_FOLDERS: &[(&str, Phase, bool)] = &[
+    ("tests/failure_tests/lexer", Phase::Lexer, true),
+    ("tests/failure_tests/stack_analyzer", Phase::StackAnalyzer, true),
+    ("tests/failure_tests/parser", Phase::Parser, true),
+    ("tests/failure_tests/stack_assist", Phase::StackAssist, cfg!(feature = "hfs-assert")),
 ];
 
 fn generate_test_function(test: Box<dyn Test + Send + Sync>, phase: Phase) -> Box<dyn Fn() -> Result<(), Failed> + Send + Sync> {
@@ -49,7 +49,7 @@ fn get_tests() -> Result<Vec<Trial>, Box<dyn Error>> {
             for test in tests {
                 let name = format!("{}:{}", if test.is_error() { "ERROR" } else { "HINT" }, entry.to_str().unwrap());
                 let trial = generate_test_function(test, folder.1);
-                trials.push(Trial::test(name, trial));
+                trials.push(Trial::test(name, trial).with_ignored_flag(!folder.2));
             }
         }
     }

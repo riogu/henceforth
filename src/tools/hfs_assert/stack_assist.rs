@@ -182,6 +182,7 @@ impl StackAssistant {
         }
     }
 
+    #[cfg(feature = "hfs-assert")]
     pub fn find_error_and_correction(&self, environment: StackEnvironment) -> Result<(), Box<dyn CompileError>> {
         let normalized_environment = self.normalize_environment(environment.clone())?;
 

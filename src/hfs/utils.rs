@@ -1,10 +1,15 @@
 use std::{any::Any, path::PathBuf, rc::Rc};
 
-use crate::{
-    hfs::{
-        self, AstArena, File, IrArena, IrLowerer, Lexer, O0, OptPipeline, Parser, Span, StackAnalyzer, StackEnvironment, StackModifier, Token, UnresolvedAstArena, error::{CompileError, DiagnosticInfo}, get_eof_span,
-    }, tools::hfs_assert::stack_assist::StackAssistant,
+use crate::hfs::{
+    self, AstArena, File, IrArena, IrLowerer, Lexer, O0, OptPipeline, Parser, Span, StackAnalyzer, StackEnvironment,
+    StackModifier, Token, UnresolvedAstArena,
+    error::{CompileError, DiagnosticInfo},
+    get_eof_span,
 };
+
+#[cfg(feature = "hfs-assert")]
+use crate::tools::hfs_assert::stack_assist::StackAssistant;
+
 pub fn merge_spans(spans: Vec<Span>) -> Span {
     match spans.first() {
         Some(span) => span.merge(*spans.last().unwrap()),
@@ -107,13 +112,31 @@ pub fn run_until(
     Ok(Rc::new(()))
 }
 
-pub fn process_environments(environments: Vec<StackEnvironment>, diagnostic_info: Rc<DiagnosticInfo>) -> Result<(), Box<dyn CompileError>> {
+pub fn process_environments(
+    environments: Vec<StackEnvironment>,
+    diagnostic_info: Rc<DiagnosticInfo>,
+) -> Result<(), Box<dyn CompileError>> {
     for env in environments {
-        if let Some(_) = env.modifiers.iter().find(|m| matches!(m, StackModifier::Pre(_, _)) || matches!(m, StackModifier::Post(_, _)))
-        {
-            let assistant = StackAssistant::new(diagnostic_info.clone());
-            assistant.find_error_and_correction(env)?;
+        if env.modifiers.iter().any(|m| matches!(m, StackModifier::Pre(..) | StackModifier::Post(..))) {
+            check_stack_assist(env, &diagnostic_info)?;
         }
     }
+    Ok(())
+}
+
+#[cfg(feature = "hfs-assert")]
+fn check_stack_assist(
+    env: StackEnvironment,
+    diagnostic_info: &Rc<DiagnosticInfo>,
+) -> Result<(), Box<dyn CompileError>> {
+    let assistant = StackAssistant::new(diagnostic_info.clone());
+    assistant.find_error_and_correction(env)
+}
+
+#[cfg(not(feature = "hfs-assert"))]
+fn check_stack_assist(
+    _env: StackEnvironment,
+    _diagnostic_info: &Rc<DiagnosticInfo>,
+) -> Result<(), Box<dyn CompileError>> {
     Ok(())
 }

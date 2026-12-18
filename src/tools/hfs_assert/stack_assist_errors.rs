@@ -19,8 +19,8 @@ pub enum StackAssistSpan {
     PostCondition(Span),
     StackOperation(Span),
     RemovalHint(Span),
-    ModificationHint(Span),
-    AdditionHint(Span),
+    ModificationHint(Span, String),
+    AdditionHint(Span, String),
     RegularSpan(Span),
 }
 
@@ -30,25 +30,34 @@ impl StackAssistSpan {
             Self::PostCondition(s)
             | Self::StackOperation(s)
             | Self::RemovalHint(s)
-            | Self::ModificationHint(s)
-            | Self::AdditionHint(s)
+            | Self::ModificationHint(s, _)
+            | Self::AdditionHint(s, _)
             | Self::RegularSpan(s) => *s,
+        }
+    }
+
+    fn label_text(&self) -> Option<String> {
+        match self {
+            Self::ModificationHint(_, t) | Self::AdditionHint(_, t) => Some(t.clone()),
+            _ => None,
         }
     }
 }
 
 impl StackAssistError {
     fn hint_for(&self, keep: fn(&StackAssistSpan) -> bool, kind: HintKind, singular: &str, plural: &str) -> Option<Hint> {
-        let mut spans: Vec<Span> = self.spans.iter().filter(|s| keep(s)).map(|s| s.span()).collect();
-        if spans.is_empty() {
+        let mut items: Vec<(Span, Option<String>)> =
+            self.spans.iter().filter(|s| keep(s)).map(|s| (s.span(), s.label_text())).collect();
+        if items.is_empty() {
             return None;
         }
-        spans.sort_by_key(|s| (s.start.line, s.start.col));
+        items.sort_by_key(|(s, _)| (s.start.line, s.start.col));
 
-        let message = if spans.len() == 1 { singular } else { plural };
-        let labels = spans.into_iter().map(|span| Label { span, message: None }).collect();
+        let message = if items.len() == 1 { singular } else { plural };
+        let labels = items.into_iter().map(|(span, message)| Label { span, message }).collect();
         Some(Hint { kind, message: message.to_string(), snippets: vec![Snippet::new(self.path.clone(), labels)] })
     }
+
 }
 
 #[derive(Debug)]
@@ -135,8 +144,8 @@ impl CompileError for StackAssistError {
                 StackAssistSpan::PostCondition(span) => *span,
                 StackAssistSpan::StackOperation(span) => *span,
                 StackAssistSpan::RemovalHint(span) => *span,
-                StackAssistSpan::ModificationHint(span) => *span,
-                StackAssistSpan::AdditionHint(span) => *span,
+                StackAssistSpan::ModificationHint(span, _) => *span,
+                StackAssistSpan::AdditionHint(span, _) => *span,
                 StackAssistSpan::RegularSpan(span) => *span,
             },
             None => Span::default(),
@@ -152,13 +161,13 @@ impl CompileError for StackAssistError {
                 "try removing these operations",
             ),
             self.hint_for(
-                |s| matches!(s, StackAssistSpan::ModificationHint(_)),
+                |s| matches!(s, StackAssistSpan::ModificationHint(_, _)),
                 HintKind::Modification,
                 "try changing this operation",
                 "try changing these operations",
             ),
             self.hint_for(
-                |s| matches!(s, StackAssistSpan::AdditionHint(_)),
+                |s| matches!(s, StackAssistSpan::AdditionHint(_, _)),
                 HintKind::Addition,
                 "try adding an operation here",
                 "try adding operations here",

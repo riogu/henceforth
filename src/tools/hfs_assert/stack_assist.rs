@@ -209,6 +209,7 @@ impl StackAssistant {
         match best_mus {
             Some(mus) => {
                 let mus_spans = self.get_mus_locations(&[mus.clone()], &constraints).remove(0);
+                dbg!(best_mcs);
                 match best_mcs {
                     Some(mcs) => {
                         let mcs_spans = self.get_mcs_locations(&[mcs.clone()], &constraints).remove(0);
@@ -216,14 +217,25 @@ impl StackAssistant {
                         stack_assist_error!(StackAssistErrorKind::AssertionFailed, &self, spans)
                     },
                     None => {
+                        let mut spans = mus_spans;
                         if let (Some(StackModifier::Pre(pre, _)), Some(StackModifier::Post(post, _))) = (
                             normalized_environment.modifiers.iter().find(|m| matches!(m, StackModifier::Pre(_, _))),
                             normalized_environment.modifiers.iter().find(|m| matches!(m, StackModifier::Post(_, _))),
                         ) {
-                            let stack_repair = StackRepair::new(pre.clone(), post.clone(), environment.resolved_body);
-                            dbg!(stack_repair.search_for_correction());
+                            dbg!(&pre, &post, environment.resolved_body.len());
+                            let env_span = environment.span;
+                            let body_spans: Vec<Span> = environment
+                                .resolved_body
+                                .iter()
+                                .map(|e| match e {
+                                    StackBlockExpression::Expr(_, s) | StackBlockExpression::StackKeyword(_, s) => *s,
+                                })
+                                .collect();
+
+                            let repair = StackRepair::new(pre.clone(), post.clone(), environment.resolved_body);
+                            spans.extend(repair.correction_spans(&repair.search_for_correction(), &body_spans, env_span));
                         }
-                        stack_assist_error!(StackAssistErrorKind::AssertionFailed, &self, mus_spans)
+                        stack_assist_error!(StackAssistErrorKind::AssertionFailed, &self, spans)
                     },
                 }
             },

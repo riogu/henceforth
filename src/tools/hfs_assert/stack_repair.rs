@@ -1,11 +1,21 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
-use crate::hfs::{Expression, Operation, StackBlockExpression, VALID_STACK_KEYWORDS};
+use crate::{
+    hfs::{Expression, Operation, Span, StackBlockExpression, VALID_STACK_KEYWORDS},
+    tools::hfs_assert::stack_assist_errors::StackAssistSpan,
+};
 
 #[derive(Debug, PartialEq, Clone)]
 pub enum Insertable {
     StackKeyword(String),
     Fresh,
+}
+
+fn show(with: &Insertable) -> String {
+    match with {
+        Insertable::StackKeyword(k) => k.clone(),
+        Insertable::Fresh => "a value".to_string(),
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -14,15 +24,17 @@ pub enum Correction {
     Replace { pos: usize, with: Insertable },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 enum Val {
     Pre(u16),
     Fresh(u32),
+    Const(u32),
 }
 
 #[derive(Clone)]
 enum Step {
     Effect { pops: usize, pushes: usize },
+    Push(u32),
     Keyword(String),
 }
 
@@ -44,6 +56,7 @@ impl StackRepair {
     }
 
     fn dfs(&self, min_pos: usize, budget: usize, edits: &mut Vec<Correction>) -> Option<Vec<Correction>> {
+        // we never need to check with a different budget since this is called iteratively with increasing budgets
         if budget == 0 {
             return self.check(edits).then(|| edits.clone());
         }
@@ -72,6 +85,7 @@ impl StackRepair {
     }
 
     fn lower(&self, edits: &[Correction]) -> Vec<Step> {
+        let mut consts: HashMap<String, u32> = HashMap::new();
         let mut out = Vec::new();
         for i in 0..=self.body.len() {
             for e in edits {
@@ -94,9 +108,16 @@ impl StackRepair {
             out.push(match (&self.body[i], replaced) {
                 (StackBlockExpression::StackKeyword(..), Some(k)) => Step::Keyword(k),
                 (StackBlockExpression::StackKeyword(k, _), None) => Step::Keyword(k.clone()),
-                (StackBlockExpression::Expr(e, _), _) => {
-                    let (pops, pushes) = expr_effect(e);
-                    Step::Effect { pops, pushes }
+                (StackBlockExpression::Expr(e, _), _) => match e {
+                    Expression::Literal(_) | Expression::Identifier(_) => {
+                        let next = consts.len() as u32;
+                        let id = *consts.entry(format!("{:?}", e)).or_insert(next);
+                        Step::Push(id)
+                    },
+                    _ => {
+                        let (pops, pushes) = expr_effect(e);
+                        Step::Effect { pops, pushes }
+                    },
                 },
             });
         }
@@ -133,6 +154,7 @@ impl StackRepair {
                         return false;
                     }
                 },
+                Step::Push(id) => stack.push(Val::Const(id)),
             }
         }
 
@@ -146,7 +168,7 @@ impl StackRepair {
                     return false;
                 }
             } else {
-                if !matches!(actual, Val::Fresh(_)) {
+                if !matches!(actual, Val::Fresh(_) | Val::Const(_)) {
                     return false;
                 }
                 if *bind.entry(sym.as_str()).or_insert(*actual) != *actual {
@@ -161,17 +183,53 @@ impl StackRepair {
             _ => 0,
         });
         vals.dedup();
-        vals.len() == len
+        let distinct: std::collections::HashSet<_> = bind.values().collect();
+        distinct.len() == bind.len()
     }
 
     pub fn search_for_correction(&self) -> Vec<Correction> {
         let mut edits = Vec::new();
+        // we assume an unbounded search will always terminate under our current semantics
+        // might be interesting to prove this formally later
         for budget in 0.. {
             if let Some(found) = self.dfs(0, budget, &mut edits) {
                 return found;
             }
         }
         unreachable!()
+    }
+
+    pub fn correction_spans(&self, corrections: &[Correction], body: &[Span], env_span: Span) -> Vec<StackAssistSpan> {
+        dbg!(corrections);
+        let mut out = Vec::new();
+        let mut inserts: BTreeMap<usize, Vec<&Insertable>> = BTreeMap::new();
+
+        for c in corrections {
+            match c {
+                Correction::Replace { pos, with } => {
+                    out.push(StackAssistSpan::ModificationHint(body[*pos], format!("replace with `{}`", show(with))))
+                },
+                Correction::Insert { before, with } => inserts.entry(*before).or_default().push(with),
+            }
+        }
+
+        for (before, items) in inserts {
+            let all_fresh = items.iter().all(|i| **i == Insertable::Fresh);
+            let ops = items.iter().map(|i| show(i)).collect::<Vec<_>>().join(" ");
+            let what = if all_fresh && items.len() == 1 {
+                "a value is missing".to_string()
+            } else {
+                format!("insert `{ops}`")
+            };
+
+            let (span, text) = match (body.get(before), body.last()) {
+                (Some(s), _) => (*s, format!("{what} before this")),
+                (None, Some(last)) => (*last, format!("{what} after this")),
+                (None, None) => (env_span, format!("{what} here")),
+            };
+            out.push(StackAssistSpan::AdditionHint(span, text));
+        }
+        out
     }
 }
 

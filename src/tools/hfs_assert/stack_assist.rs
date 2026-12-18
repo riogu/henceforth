@@ -11,6 +11,7 @@ use crate::hfs::{
 use crate::stack_assist_error;
 use crate::tools::hfs_assert::marco_enumerator::MarcoEnumerator;
 use crate::tools::hfs_assert::stack_assist_errors::{StackAssistError, StackAssistErrorKind, StackAssistSpan};
+use crate::tools::hfs_assert::stack_repair::StackRepair;
 
 #[derive(Clone)]
 pub struct Value(Dynamic);
@@ -214,7 +215,16 @@ impl StackAssistant {
                         let spans: Vec<StackAssistSpan> = mus_spans.into_iter().chain(mcs_spans).collect();
                         stack_assist_error!(StackAssistErrorKind::AssertionFailed, &self, spans)
                     },
-                    None => stack_assist_error!(StackAssistErrorKind::AssertionFailed, &self, mus_spans),
+                    None => {
+                        if let (Some(StackModifier::Pre(pre, _)), Some(StackModifier::Post(post, _))) = (
+                            normalized_environment.modifiers.iter().find(|m| matches!(m, StackModifier::Pre(_, _))),
+                            normalized_environment.modifiers.iter().find(|m| matches!(m, StackModifier::Post(_, _))),
+                        ) {
+                            let stack_repair = StackRepair::new(pre.clone(), post.clone(), environment.resolved_body);
+                            dbg!(stack_repair.search_for_correction());
+                        }
+                        stack_assist_error!(StackAssistErrorKind::AssertionFailed, &self, mus_spans)
+                    },
                 }
             },
             None => Ok(()),

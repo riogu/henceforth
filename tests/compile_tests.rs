@@ -22,7 +22,6 @@ fn get_tests() -> Result<Vec<Trial>, Box<dyn Error>> {
     let mut trials = Vec::new();
     for folder in COMPILE_TEST_FOLDERS {
         let entries = fs::read_dir(folder)?.map(|res| res.map(|e| e.path())).collect::<Result<Vec<_>, io::Error>>()?;
-        dbg!(&entries);
         for entry in entries {
             let tests = generate_tests(&entry);
             for test in tests {

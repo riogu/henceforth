@@ -1,4 +1,5 @@
 fn main: () -> () {
 	@( 1 2 #(pre = a b, post = a b a) { @tuck } )//? ERROR "stack assertion failed"
+	//? HINT "try adding {{*}}" @[^1]
 	@pop_all
 }

@@ -51,6 +51,7 @@ impl StackRepair {
     fn alphabet() -> impl Iterator<Item = Insertable> {
         VALID_STACK_KEYWORDS
             .iter()
+            .filter(|k| **k != "@depth")
             .map(|k| Insertable::StackKeyword(k.to_string()))
             .chain(std::iter::once(Insertable::Fresh))
     }
@@ -200,7 +201,6 @@ impl StackRepair {
     }
 
     pub fn correction_spans(&self, corrections: &[Correction], body: &[Span], env_span: Span) -> Vec<StackAssistSpan> {
-        dbg!(corrections);
         let mut out = Vec::new();
         let mut inserts: BTreeMap<usize, Vec<&Insertable>> = BTreeMap::new();
 

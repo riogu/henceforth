@@ -209,7 +209,6 @@ impl StackAssistant {
         match best_mus {
             Some(mus) => {
                 let mus_spans = self.get_mus_locations(&[mus.clone()], &constraints).remove(0);
-                dbg!(best_mcs);
                 match best_mcs {
                     Some(mcs) => {
                         let mcs_spans = self.get_mcs_locations(&[mcs.clone()], &constraints).remove(0);
@@ -222,7 +221,6 @@ impl StackAssistant {
                             normalized_environment.modifiers.iter().find(|m| matches!(m, StackModifier::Pre(_, _))),
                             normalized_environment.modifiers.iter().find(|m| matches!(m, StackModifier::Post(_, _))),
                         ) {
-                            dbg!(&pre, &post, environment.resolved_body.len());
                             let env_span = environment.span;
                             let body_spans: Vec<Span> = environment
                                 .resolved_body

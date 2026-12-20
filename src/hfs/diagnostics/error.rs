@@ -3,6 +3,7 @@ use std::{
     fmt::{Debug, Display},
     fs,
     path::PathBuf,
+    rc::Rc,
 };
 
 use colored::{ColoredString, Colorize};
@@ -18,6 +19,14 @@ pub struct Label {
 pub enum DiagnosticKind {
     Error,
     Hint(HintKind),
+    Warning,
+}
+
+pub struct EmitWarningsOnDrop(pub Rc<DiagnosticInfo>);
+impl Drop for EmitWarningsOnDrop {
+    fn drop(&mut self) {
+        self.0.emit_warnings();
+    }
 }
 
 pub struct Snippet {
@@ -47,7 +56,7 @@ impl Snippet {
     fn source_line(&self, lines: &[&str], n: usize, labels: &[&Label], kind: &DiagnosticKind) -> String {
         let text = lines.get(n - 1).copied().unwrap_or("");
         let text = match kind {
-            DiagnosticKind::Error => text.replace('\t', "    "),
+            DiagnosticKind::Error | DiagnosticKind::Warning => text.replace('\t', "    "),
             DiagnosticKind::Hint(_) => self.highlight_text(text, n, labels, kind),
         };
 
@@ -68,6 +77,7 @@ impl Snippet {
                 HintKind::Removal => '-',
                 HintKind::Modification => '~',
             },
+            DiagnosticKind::Warning => '^',
         }
     }
 
@@ -79,6 +89,7 @@ impl Snippet {
                 HintKind::Removal => underline.red(),
                 HintKind::Modification => underline.yellow(),
             },
+            DiagnosticKind::Warning => underline.yellow(),
         }
     }
 
@@ -257,12 +268,17 @@ pub trait CompileError: Display + Debug {
     fn get_line(&self) -> usize {
         return self.get_span().start.line;
     }
+
+    fn get_kind(&self) -> DiagnosticKind {
+        DiagnosticKind::Error
+    }
+
     fn message(&self) -> String;
     fn snippets(&self) -> Vec<Snippet>;
     fn render(&self) -> ColoredString {
         let mut out = format!("{}", self.header());
         for s in self.snippets() {
-            out += &s.render(true, DiagnosticKind::Error);
+            out += &s.render(true, self.get_kind());
         }
         for h in self.hints() {
             out += &format!("\n{} {}", "hint:".cyan().bold(), h.message);
@@ -270,7 +286,9 @@ pub trait CompileError: Display + Debug {
                 out += &s.render(false, DiagnosticKind::Hint(h.kind));
             }
         }
-        out += &self.debug_info().to_string();
+        if matches!(self.get_kind(), DiagnosticKind::Error) {
+            out += &self.debug_info().to_string();
+        }
         ColoredString::from(out)
     }
     fn hints(&self) -> Vec<Hint> {
@@ -280,9 +298,13 @@ pub trait CompileError: Display + Debug {
         None
     }
     fn header(&self) -> ColoredString {
+        let label = match self.get_kind() {
+            DiagnosticKind::Warning => "warning:".yellow().bold(),
+            _ => "error:".red().bold(),
+        };
         match self.current_function() {
-            Some(func) => format!("{} {} {}: {}", "error:".red().bold(), "in".blue(), func, self.message().bold()).into(),
-            None => format!("{} {}", "error:".red().bold(), self.message().bold()).into(),
+            Some(func) => format!("{} {} {}: {}", label, "in".blue(), func, self.message().bold()).into(),
+            None => format!("{} {}", label, self.message().bold()).into(),
         }
     }
 
@@ -305,11 +327,24 @@ pub struct DiagnosticInfo {
     pub path: PathBuf,
     pub eof_pos: Span,
     pub current_function: RefCell<Option<String>>,
+    pub warnings: RefCell<Vec<Rc<dyn CompileError>>>,
 }
 
 impl DiagnosticInfo {
     pub fn new(path: PathBuf, eof_pos: Span) -> Self {
-        Self { path, eof_pos, current_function: RefCell::new(None) }
+        Self { path, eof_pos, current_function: RefCell::new(None), warnings: RefCell::new(Vec::new()) }
+    }
+}
+
+impl DiagnosticInfo {
+    pub fn warn(&self, w: impl CompileError + 'static) {
+        self.warnings.borrow_mut().push(Rc::new(w));
+    }
+
+    pub fn emit_warnings(&self) {
+        for w in self.warnings.borrow_mut().drain(..) {
+            eprintln!("{}\n", w.render());
+        }
     }
 }
 

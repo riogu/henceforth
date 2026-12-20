@@ -3,7 +3,7 @@ use std::{any::Any, path::PathBuf, rc::Rc};
 use crate::hfs::{
     AstArena, File, IrArena, IrLowerer, Lexer, O0, OptPipeline, Parser, Span, StackAnalyzer, Token, UnresolvedAstArena,
     error::{CompileError, DiagnosticInfo},
-    get_eof_span,
+    get_eof_span, 
 };
 pub fn merge_spans(spans: Vec<Span>) -> Span {
     match spans.first() {

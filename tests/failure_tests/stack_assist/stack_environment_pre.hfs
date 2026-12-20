@@ -1,4 +1,5 @@
 fn main: () -> () {
-	@( 1 #(pre = a) { } ) //? ERROR "no postcondition found for stack environment with precondition"
+	@( 1 #(pre = a) { } ) //? ERROR "no postcondition found for stack environment with precondition" --feature hfs-assert
+	//? WARNING "stack assistant unsupported hfs-assert" @[^1] --feature !hfs-assert 
 	@pop_all
 }

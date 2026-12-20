@@ -1,5 +1,6 @@
 fn main: () -> () {
-	@( 1 #(pre = a, post = a) { @pop } )//? ERROR "stack assertion failed"
-	//? HINT "try removing {{*}}" @[^1]
+	@( 1 #(pre = a, post = a) { @pop } )//? ERROR "stack assertion failed" --feature hfs-assert
+	//? HINT "try removing {{*}}" @[^1] --feature hfs-assert
+	//? WARNING "stack assistant unsupported hfs-assert" @[^2] --feature !hfs-assert 
 	@pop_all
 }

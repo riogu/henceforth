@@ -1,5 +1,6 @@
 fn main: () -> () {
-	@( #(post = a b) { 1.5 1.5 } ) //? ERROR "stack assertion failed"
-	//? HINT "try changing {{*}}" @[^1]
+	@( #(post = a b) { 1.5 1.5 } ) //? ERROR "stack assertion failed" --feature hfs-assert
+	//? HINT "try changing {{*}}" @[^1] --feature hfs-assert
+	//? WARNING "stack assistant unsupported hfs-assert" @[^2] --feature !hfs-assert 
 	@pop_all
 }

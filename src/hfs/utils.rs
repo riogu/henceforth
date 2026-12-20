@@ -1,12 +1,12 @@
 use std::{any::Any, path::PathBuf, rc::Rc};
 
+use crate::hfs::stack_analyzer_errors::StackAnalyzerWarning;
 use crate::hfs::{
     self, AstArena, File, IrArena, IrLowerer, Lexer, O0, OptPipeline, Parser, Span, StackAnalyzer, StackEnvironment,
     StackModifier, Token, UnresolvedAstArena,
     error::{CompileError, DiagnosticInfo},
-    get_eof_span, 
+    get_eof_span,
 };
-use crate::hfs::stack_analyzer_errors::StackAnalyzerWarning;
 use crate::stack_analyzer_warning;
 
 #[cfg(feature = "hfs-assert")]
@@ -60,22 +60,43 @@ pub enum Phase {
     StackAssist,
 }
 
+pub type Warnings = Vec<Rc<dyn CompileError>>;
+
+pub fn run_until_with_warnings(
+    filename: &str,
+    phase: Phase,
+    opts: Option<Box<dyn OptPipeline>>,
+) -> (Result<Rc<dyn Byproduct>, Box<dyn CompileError>>, Warnings) {
+    let file = File::new(PathBuf::from(filename));
+
+    let tokens = match Lexer::tokenize(&file) {
+        Ok(t) => t,
+        Err(e) => return (Err(e), vec![]),
+    };
+    let diagnostic_info = Rc::new(DiagnosticInfo::new(file.path, get_eof_span(&tokens)));
+
+    let result = run_phases(tokens, phase, opts, &diagnostic_info);
+    let warnings = diagnostic_info.warnings.borrow_mut().drain(..).collect();
+    (result, warnings)
+}
+
 pub fn run_until(
     filename: &str,
     phase: Phase,
     opts: Option<Box<dyn OptPipeline>>,
 ) -> Result<Rc<dyn Byproduct>, Box<dyn CompileError>> {
-    let path = PathBuf::from(filename);
+    run_until_with_warnings(filename, phase, opts).0
+}
 
-    let file = File::new(path);
-
-    let tokens = Lexer::tokenize(&file)?;
-    let diagnostic_info = Rc::new(DiagnosticInfo::new(file.path, get_eof_span(&tokens)));
-
+fn run_phases(
+    tokens: Vec<Token>,
+    phase: Phase,
+    opts: Option<Box<dyn OptPipeline>>,
+    diagnostic_info: &Rc<DiagnosticInfo>,
+) -> Result<Rc<dyn Byproduct>, Box<dyn CompileError>> {
     if phase == Phase::Lexer {
         return Ok(Rc::new(tokens));
     }
-
     let (unresolved_top_level_nodes, unresolved_ast_arena) = Parser::parse_tokens(tokens, diagnostic_info.clone())?;
 
     if phase == Phase::Parser {
@@ -127,19 +148,13 @@ pub fn process_environments(
 }
 
 #[cfg(feature = "hfs-assert")]
-fn check_stack_assist(
-    env: StackEnvironment,
-    diagnostic_info: &Rc<DiagnosticInfo>,
-) -> Result<(), Box<dyn CompileError>> {
+fn check_stack_assist(env: StackEnvironment, diagnostic_info: &Rc<DiagnosticInfo>) -> Result<(), Box<dyn CompileError>> {
     let assistant = StackAssistant::new(diagnostic_info.clone());
     assistant.find_error_and_correction(env)
 }
 
 #[cfg(not(feature = "hfs-assert"))]
-fn check_stack_assist(
-    env: StackEnvironment,
-    diagnostic_info: &Rc<DiagnosticInfo>,
-) -> Result<(), Box<dyn CompileError>> {
+fn check_stack_assist(env: StackEnvironment, diagnostic_info: &Rc<DiagnosticInfo>) -> Result<(), Box<dyn CompileError>> {
     use crate::hfs::stack_analyzer_errors::StackAnalyzerWarningKind;
 
     let span = env
@@ -150,6 +165,10 @@ fn check_stack_assist(
         })
         .unwrap_or_default();
 
-    stack_analyzer_warning!(StackAnalyzerWarningKind::FeatureNeeded("stack assistant".into(), "hfs-assert".into()), diagnostic_info, span);
+    stack_analyzer_warning!(
+        StackAnalyzerWarningKind::FeatureNeeded("stack assistant".into(), "hfs-assert".into()),
+        diagnostic_info,
+        span
+    );
     Ok(())
 }

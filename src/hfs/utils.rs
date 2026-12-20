@@ -1,9 +1,10 @@
 use std::{any::Any, path::PathBuf, rc::Rc};
 
+use crate::hfs::stack_analyzer_errors::StackAnalyzerWarning;
 use crate::hfs::{
     AstArena, File, IrArena, IrLowerer, Lexer, O0, OptPipeline, Parser, Span, StackAnalyzer, Token, UnresolvedAstArena,
     error::{CompileError, DiagnosticInfo},
-    get_eof_span, 
+    get_eof_span,
 };
 pub fn merge_spans(spans: Vec<Span>) -> Span {
     match spans.first() {
@@ -42,22 +43,43 @@ pub enum Phase {
     Interpreter,
 }
 
+pub type Warnings = Vec<Rc<dyn CompileError>>;
+
+pub fn run_until_with_warnings(
+    filename: &str,
+    phase: Phase,
+    opts: Option<Box<dyn OptPipeline>>,
+) -> (Result<Rc<dyn Byproduct>, Box<dyn CompileError>>, Warnings) {
+    let file = File::new(PathBuf::from(filename));
+
+    let tokens = match Lexer::tokenize(&file) {
+        Ok(t) => t,
+        Err(e) => return (Err(e), vec![]),
+    };
+    let diagnostic_info = Rc::new(DiagnosticInfo::new(file.path, get_eof_span(&tokens)));
+
+    let result = run_phases(tokens, phase, opts, &diagnostic_info);
+    let warnings = diagnostic_info.warnings.borrow_mut().drain(..).collect();
+    (result, warnings)
+}
+
 pub fn run_until(
     filename: &str,
     phase: Phase,
     opts: Option<Box<dyn OptPipeline>>,
 ) -> Result<Rc<dyn Byproduct>, Box<dyn CompileError>> {
-    let path = PathBuf::from(filename);
+    run_until_with_warnings(filename, phase, opts).0
+}
 
-    let file = File::new(path);
-
-    let tokens = Lexer::tokenize(&file)?;
-    let diagnostic_info = Rc::new(DiagnosticInfo::new(file.path, get_eof_span(&tokens)));
-
+fn run_phases(
+    tokens: Vec<Token>,
+    phase: Phase,
+    opts: Option<Box<dyn OptPipeline>>,
+    diagnostic_info: &Rc<DiagnosticInfo>,
+) -> Result<Rc<dyn Byproduct>, Box<dyn CompileError>> {
     if phase == Phase::Lexer {
         return Ok(Rc::new(tokens));
     }
-
     let (unresolved_top_level_nodes, unresolved_ast_arena) = Parser::parse_tokens(tokens, diagnostic_info.clone())?;
 
     if phase == Phase::Parser {

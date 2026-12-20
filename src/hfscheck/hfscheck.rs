@@ -18,11 +18,19 @@ pub enum CheckKind {
     Count(usize, String),
 }
 
+#[derive(PartialEq, Debug)]
+pub enum DiagnosticAssertionKind {
+    Error,
+    Warning,
+    Hint,
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Assertion<'a> {
-    Diagnostic(&'a PathBuf, usize, String, bool),
+    Diagnostic(&'a PathBuf, usize, String, DiagnosticAssertionKind),
     CheckFn { path: &'a PathBuf, name: String, checks: Vec<CheckKind>, pipelines: Vec<String> },
     Compile(&'a PathBuf),
+    Skipped(&'a PathBuf, usize, String),
 }
 
 #[derive(Debug, Clone)]
@@ -44,7 +52,32 @@ pub trait Test {
     fn check(&self, input: TestInput) -> bool;
     fn path(&self) -> &PathBuf;
     fn is_error(&self) -> bool {
-        panic!("cannot call is_error on a non-diagnostic test")
+        panic!("[internal error] cannot call is_error on a non-diagnostic test")
+    }
+    fn is_warning(&self) -> bool {
+        panic!("[internal error] cannot call is_warning on a non-diagnostic test")
+    }
+
+    fn ignored_reason(&self) -> Option<&str> {
+        None
+    }
+}
+
+pub struct SkippedTest {
+    path: PathBuf,
+    line: usize,
+    reason: String,
+}
+
+impl Test for SkippedTest {
+    fn check(&self, _: TestInput) -> bool {
+        false
+    }
+    fn path(&self) -> &PathBuf {
+        &self.path
+    }
+    fn ignored_reason(&self) -> Option<&str> {
+        Some(&self.reason)
     }
 }
 
@@ -220,6 +253,35 @@ impl HfsRegex {
     }
 }
 
+fn split_feature_flag(msg: &str) -> (&str, Option<&str>) {
+    let after_quote = msg.rfind('"').map_or(0, |i| i + 1);
+    match msg[after_quote..].find("--feature") {
+        Some(i) => {
+            let start = after_quote + i;
+            let name = msg[start + "--feature".len()..].trim();
+            (msg[..start].trim_end(), Some(name))
+        },
+        None => (msg, None),
+    }
+}
+
+fn feature_enabled(name: &str) -> bool {
+    match name {
+        "hfs-assert" => cfg!(feature = "hfs-assert"),
+        other => panic!("unknown feature in test comment: {other}"),
+    }
+}
+
+fn feature_requirement_met(requirement: Option<&str>) -> bool {
+    match requirement {
+        None => true,
+        Some(req) => match req.strip_prefix('!') {
+            Some(name) => !feature_enabled(name),
+            None => feature_enabled(req),
+        },
+    }
+}
+
 pub fn find_assertions<'a>(path: &'a PathBuf, text: String) -> Vec<Assertion<'a>> {
     let comment_lines = text.lines().map(String::from).collect::<Vec<String>>();
     let mut assertions: Vec<Assertion> = Vec::new();
@@ -240,11 +302,24 @@ pub fn find_assertions<'a>(path: &'a PathBuf, text: String) -> Vec<Assertion<'a>
                                     let rest = &line_string[line_column..].trim_start_matches(' ');
                                     let (kind, msg) = rest.split_once(' ').unwrap_or((rest, ""));
                                     match kind {
-                                        "ERROR" => {
-                                            assertions.push(Assertion::Diagnostic(path, line_number + 1, msg.to_string(), true))
-                                        },
-                                        "HINT" => {
-                                            assertions.push(Assertion::Diagnostic(path, line_number + 1, msg.to_string(), false))
+                                        "ERROR" | "HINT" | "WARNING" => {
+                                            let (msg, feature) = split_feature_flag(msg);
+                                            if feature_requirement_met(feature) {
+                                                let diagnostic_kind = match kind {
+                                                    "ERROR" => DiagnosticAssertionKind::Error,
+                                                    "HINT" => DiagnosticAssertionKind::Hint,
+                                                    _ => DiagnosticAssertionKind::Warning,
+                                                };
+                                                assertions.push(Assertion::Diagnostic(
+                                                    path,
+                                                    line_number + 1,
+                                                    msg.to_string(),
+                                                    diagnostic_kind,
+                                                ));
+                                            } else {
+                                                let reason = format!("requires --feature {}", feature.unwrap());
+                                                assertions.push(Assertion::Skipped(path, line_number + 1, reason));
+                                            }
                                         },
                                         "COMPILE" => assertions.push(Assertion::Compile(path)),
                                         "CHECK" => {
@@ -355,6 +430,7 @@ pub fn generate_tests(path: &PathBuf) -> Vec<Box<dyn Test + Send + Sync>> {
                 tests.push(Box::new(IrCheck::generate_test(path, name, checks, parsed_pipelines, dump)));
             },
             Assertion::Compile(path) => tests.push(Box::new(CompileTest { path: path.clone() })),
+            Assertion::Skipped(path, line, reason) => tests.push(Box::new(SkippedTest { path: path.clone(), line, reason })),
         }
     }
     tests
@@ -387,7 +463,7 @@ pub fn generate_ir_tests(path: &PathBuf) -> Vec<Box<IrTest>> {
 mod assertion_tests {
     use std::{fs, path::PathBuf};
 
-    use crate::hfscheck::hfscheck::{Assertion, CheckKind, find_assertions};
+    use crate::hfscheck::hfscheck::{Assertion, CheckKind, DiagnosticAssertionKind, find_assertions, split_feature_flag};
 
     #[test]
     fn test_finds_diagnostic() {
@@ -395,7 +471,10 @@ mod assertion_tests {
         let assertions = find_assertions(&path, fs::read_to_string(&path).expect("Could not read file."));
 
         assert_eq!(assertions.len(), 1);
-        assert_eq!(assertions[0], Assertion::Diagnostic(&path, 1, String::from("\"unexpected character\""), true));
+        assert_eq!(
+            assertions[0],
+            Assertion::Diagnostic(&path, 1, String::from("\"unexpected character\""), DiagnosticAssertionKind::Error)
+        );
     }
 
     #[test]
@@ -404,7 +483,27 @@ mod assertion_tests {
         let assertions = find_assertions(&path, "//? HINT \"try removing {{*}}\"".to_string());
 
         assert_eq!(assertions.len(), 1);
-        assert_eq!(assertions[0], Assertion::Diagnostic(&path, 1, String::from("\"try removing {{*}}\""), false));
+        assert_eq!(
+            assertions[0],
+            Assertion::Diagnostic(&path, 1, String::from("\"try removing {{*}}\""), DiagnosticAssertionKind::Hint)
+        );
+    }
+
+    #[test]
+    fn test_finds_warning_diagnostic() {
+        let path = PathBuf::new();
+        let assertions = find_assertions(&path, "//? WARNING \"{{*}} is unsupported without {{*}}\"".to_string());
+
+        assert_eq!(assertions.len(), 1);
+        assert_eq!(
+            assertions[0],
+            Assertion::Diagnostic(
+                &path,
+                1,
+                String::from("\"{{*}} is unsupported without {{*}}\""),
+                DiagnosticAssertionKind::Warning
+            )
+        );
     }
 
     #[test]
@@ -545,6 +644,29 @@ mod assertion_tests {
         };
         assert_eq!(pipelines.len(), 1);
         assert_eq!(&pipelines[0], "-O0 -iterative");
+    }
+
+    #[test]
+    fn test_feature_flag_is_stripped_from_message() {
+        let (msg, feature) = split_feature_flag("\"some message\" --feature hfs-assert");
+        assert_eq!(msg, "\"some message\"");
+        assert_eq!(feature, Some("hfs-assert"));
+    }
+
+    #[test]
+    fn test_feature_flag_inside_message_is_ignored() {
+        let (msg, feature) = split_feature_flag("\"use --feature foo\"");
+        assert_eq!(msg, "\"use --feature foo\"");
+        assert_eq!(feature, None);
+    }
+
+    #[test]
+    fn test_unmet_feature_becomes_skipped() {
+        let path = PathBuf::new();
+        let a = find_assertions(&path, "//? ERROR \"x\" --feature hfs-assert".to_string());
+        let b = find_assertions(&path, "//? ERROR \"x\" --feature !hfs-assert".to_string());
+        let skipped = |v: &Vec<Assertion>| matches!(v[0], Assertion::Skipped(..));
+        assert_eq!(skipped(&a) as u8 + skipped(&b) as u8, 1);
     }
 }
 

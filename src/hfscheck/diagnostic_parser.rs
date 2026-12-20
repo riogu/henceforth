@@ -1,12 +1,12 @@
 use std::{collections::HashMap, path::PathBuf};
 
-use crate::hfscheck::hfscheck::{HfsRegex, Test, TestInput};
+use crate::hfscheck::hfscheck::{DiagnosticAssertionKind, HfsRegex, Test, TestInput};
 
 pub struct DiagnosticParser {}
 
 pub struct DiagnosticTest {
     pub path: PathBuf,
-    pub is_error: bool,
+    pub diagnostic_kind: DiagnosticAssertionKind,
     pub message_check: Box<dyn Fn(String) -> bool + Send + Sync>,
     pub diagnostic_line_check: Box<dyn Fn(usize) -> bool + Send + Sync>,
 }
@@ -23,12 +23,16 @@ impl Test for DiagnosticTest {
     fn path(&self) -> &PathBuf { &self.path }
 
     fn is_error(&self) -> bool {
-        self.is_error
+        self.diagnostic_kind == DiagnosticAssertionKind::Error
+    }
+
+    fn is_warning(&self) -> bool {
+        self.diagnostic_kind == DiagnosticAssertionKind::Warning
     }
 }
 
 impl DiagnosticParser {
-    pub fn generate_test(path: &'_ PathBuf, line_number: usize, diagnostic: String, is_error: bool) -> DiagnosticTest {
+    pub fn generate_test(path: &'_ PathBuf, line_number: usize, diagnostic: String, diagnostic_kind: DiagnosticAssertionKind) -> DiagnosticTest {
         let mut chars_iter = diagnostic.chars().peekable();
         let mut diagnostic_line_check: Box<dyn Fn(usize) -> bool + Send + Sync> = Box::new(move |l| l == line_number);
         let mut bindings = HashMap::new();
@@ -59,7 +63,7 @@ impl DiagnosticParser {
             }
         }
 
-        return DiagnosticTest { path: path.clone(), message_check, diagnostic_line_check, is_error };
+        return DiagnosticTest { path: path.clone(), message_check, diagnostic_line_check, diagnostic_kind };
     }
 
     fn generate_diagnostic_line_check(diagnostic_position: String, line_number: usize) -> Box<dyn Fn(usize) -> bool + Send + Sync> {
@@ -89,12 +93,12 @@ impl DiagnosticParser {
 mod tests {
     use std::path::PathBuf;
 
-    use crate::hfscheck::diagnostic_parser::DiagnosticParser;
+    use crate::hfscheck::{diagnostic_parser::DiagnosticParser, hfscheck::DiagnosticAssertionKind};
 
     #[test]
     fn test_empty_diagnostic_matches_any_message() {
         let path = PathBuf::new();
-        let test = DiagnosticParser::generate_test(&path, 1, String::new(), true);
+        let test = DiagnosticParser::generate_test(&path, 1, String::new(), DiagnosticAssertionKind::Error);
         assert!((test.message_check)(String::from("any message")));
         assert!((test.message_check)(String::from("literally any message")));
         assert!((test.message_check)(String::new()));
@@ -103,7 +107,7 @@ mod tests {
     #[test]
     fn test_empty_diagnostic_matches_exact_line() {
         let path = PathBuf::new();
-        let test = DiagnosticParser::generate_test(&path, 1, String::new(), true);
+        let test = DiagnosticParser::generate_test(&path, 1, String::new(), DiagnosticAssertionKind::Error);
         assert!((test.diagnostic_line_check)(1));
         assert!(!(test.diagnostic_line_check)(3));
         assert!(!(test.diagnostic_line_check)(5));
@@ -112,7 +116,7 @@ mod tests {
     #[test]
     fn test_upstar_matches_any_before() {
         let path = PathBuf::new();
-        let test = DiagnosticParser::generate_test(&path, 50, String::from("@[^*]"), true);
+        let test = DiagnosticParser::generate_test(&path, 50, String::from("@[^*]"), DiagnosticAssertionKind::Error);
         assert!((test.diagnostic_line_check)(30));
         assert!((test.diagnostic_line_check)(1));
         assert!((test.diagnostic_line_check)(15));
@@ -123,7 +127,7 @@ mod tests {
     #[test]
     fn test_downstar_matches_any_after() {
         let path = PathBuf::new();
-        let test = DiagnosticParser::generate_test(&path, 50, String::from("@[v*]"), true);
+        let test = DiagnosticParser::generate_test(&path, 50, String::from("@[v*]"), DiagnosticAssertionKind::Error);
         assert!((test.diagnostic_line_check)(60));
         assert!((test.diagnostic_line_check)(70));
         assert!((test.diagnostic_line_check)(150));
@@ -134,28 +138,28 @@ mod tests {
     #[test]
     fn test_downn_matches_n_after() {
         let path = PathBuf::new();
-        let test = DiagnosticParser::generate_test(&path, 50, String::from("@[v5]"), true);
+        let test = DiagnosticParser::generate_test(&path, 50, String::from("@[v5]"), DiagnosticAssertionKind::Error);
         assert!((test.diagnostic_line_check)(55));
     }
 
     #[test]
     fn test_upn_matches_n_before() {
         let path = PathBuf::new();
-        let test = DiagnosticParser::generate_test(&path, 50, String::from("@[^5]"), true);
+        let test = DiagnosticParser::generate_test(&path, 50, String::from("@[^5]"), DiagnosticAssertionKind::Error);
         assert!((test.diagnostic_line_check)(45));
     }
 
     #[test]
     fn test_dot_matches_exact_line() {
         let path = PathBuf::new();
-        let test = DiagnosticParser::generate_test(&path, 50, String::from("@[.]"), true);
+        let test = DiagnosticParser::generate_test(&path, 50, String::from("@[.]"), DiagnosticAssertionKind::Error);
         assert!((test.diagnostic_line_check)(50));
     }
 
     #[test]
     fn test_empty_pos_matches_exact_line() {
         let path = PathBuf::new();
-        let test = DiagnosticParser::generate_test(&path, 50, String::from("@[]"), true);
+        let test = DiagnosticParser::generate_test(&path, 50, String::from("@[]"), DiagnosticAssertionKind::Error);
         assert!((test.diagnostic_line_check)(50));
     }
 }

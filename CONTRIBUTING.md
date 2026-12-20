@@ -45,6 +45,8 @@ The repository is currently structured in the following way (unimportant files a
 │   │   ├── diagnostics/ // Error framework source code
 │   │   └── ... // Main compiler source code
 │   ├── hfscheck/ // Testing framework source code
+│   ├── tools/ // Compiler addons and other tool
+│   │   └── hfs_assert/ // hfs-assert source code
 │   └── main.rs // CLI entrypoint
 └── tests/
     ├── compile_tests/ // Tests that are expected to compile
@@ -63,6 +65,12 @@ To run the test suite, use the following command:
 ```
 $ cargo t
 ```
+
+If you are contributing to `hfs-assert`, run the test suite with this command instead:
+```
+$ cargo t --features hfs-assert
+```
+
 This is an alias for `cargo test --no-fail-fast`, which guarantees that the entire test suite runs even if one harness fails.
 More information on the flags and arguments that can be passed to this command can be found in the [cargo documentation](https://doc.rust-lang.org/cargo/commands/cargo-test.html).
 
@@ -109,15 +117,16 @@ For example:
 //? COMPILE
 fn main: () -> () {}
 ```
-#### Failure Tests
+#### Diagnostic Tests
 
-If you want to assert that a test case throws an error, write the test case in a `.hfs`file, use the `ERROR` directive, and place it in the correct subfolder inside `failure_tests/`.
+If you want to assert that a test case throws a diagnostic, write the test case in a `.hfs`file, use the `ERROR`, `WARNING`, and `HINT` directives, and place it in the correct subfolder inside `failure_tests/`.
 The subfolder is important as that will determine how far into the pipeline it will run.
-Alongside the `ERROR` keyword, you can optionally provide:
+Alongside the directive, you can optionally provide:
 - An error message in double quotes. Omitting this argument will match any error message. This error message uses the regex shown above.
 - A location relative to the current line. Omitting this argument will match only if the thrown error is on the same line as the directive. This argument uses the syntax `@[<relative_position><n>]`, where:
   - `<relative_position>` is either `^`, `v`, or `.`. `^` restricts the match only to lines above the current line, `v` restricts it only to lines below the current line, and `.` restricts it only to the current line, ignoring `<n>` entirely. 
   - `n` is any number or `*`. This tells `hfscheck` that the error is exactly `n` lines above or below the current line, depending on `<relative_position>`. `*` will match any line above or below the current line. 
+- A feature flag that your test needs with the syntax `--feature <flag>`. You can negate the flag with `--feature !<flag>` to only run the test when the feature is disabled. As of now, this only supports the `hfs-assert` feature. This *must* be at the end of your directive.
 For example:
 ```rust
 «
@@ -198,6 +207,16 @@ fn fizz_buzz: (i32) -> (str) {
 
 > [!NOTE]
 > Using both `-O<n>` and a custom pipeline in the same `OPT` will always pick the `O<n>` pipeline.
+
+## `hfs-assert` Guidelines
+
+`hfs-assert` uses an SMT representation of a program, MARCO enumeration for fault localization and partial repair, and an iterative deepening DFS for the remaining repair.
+
+If you are unfamiliar with these concepts, we encourage you to research them on your own, so you can better understand how `hfs-assert` works behind the scenes.
+
+Soon, there will be a document detailing how `hfs-assert` works, as well as formal proofs, such as termination of the iterative DFS, among others.
+
+To contribute to `hfs-assert`, simply follow the same guidelines as for the rest of Henceforth. Tests must be written with `hfscheck` inside the `stack_assist/` folder, and must include `--feature hfs-assert` at the end of each directive. You can also add a `WARNING` directive with `--feature !hfs-assert` to assert that without the feature, the stack assistant is unsupported.
 
 ## Documentation Guidelines
 

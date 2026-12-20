@@ -2,3 +2,13 @@
 *.patch
 PHASE_*_SUMMARY.md
 docs/**/book/
+
+*.vo
+*.vos
+*.vok
+*.glob
+.*.aux
+Makefile
+Makefile.conf
+.Makefile.d
+RocqMakefile*

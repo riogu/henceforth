@@ -1,0 +1,4 @@
+-R theories StackRepair
+
+theories/Syntax.v
+theories/Stack.v

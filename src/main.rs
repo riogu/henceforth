@@ -4,10 +4,7 @@ use std::{error::Error, path::PathBuf, process::exit, rc::Rc};
 
 use clap::{Parser, arg};
 use henceforth::{hfs::{
-    self, LinkOptions, OptPipeline,
-    error::{CompileError, DiagnosticInfo},
-    get_eof_span,
-    ir_lowerer_errors::IrLowererError,
+    self, LinkOptions, OptPipeline, error::{CompileError, DiagnosticInfo, EmitWarningsOnDrop}, get_eof_span, ir_lowerer_errors::IrLowererError,
 }, tools};
 
 #[derive(Parser, Debug, Clone)]
@@ -93,6 +90,7 @@ fn run() -> Result<i32, Box<dyn CompileError>> {
 
     let tokens = hfs::Lexer::tokenize(&file)?;
     let diagnostic_info = Rc::new(DiagnosticInfo::new(file.path, get_eof_span(&tokens)));
+    let _warnings = EmitWarningsOnDrop(diagnostic_info.clone());
 
     let (unresolved_top_level_nodes, unresolved_ast_arena) = hfs::Parser::parse_tokens(tokens.clone(), diagnostic_info.clone())?;
 
@@ -132,6 +130,7 @@ fn run() -> Result<i32, Box<dyn CompileError>> {
             .unwrap_or_else(|e| panic!("failed to write {}: {e}", path.display()));
     }
 
+    diagnostic_info.emit_warnings();
     let link_opts = LinkOptions {
         compile_only: args.compile_only,
         keep_obj: args.emit_obj,

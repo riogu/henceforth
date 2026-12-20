@@ -4,8 +4,10 @@ use crate::hfs::{
     self, AstArena, File, IrArena, IrLowerer, Lexer, O0, OptPipeline, Parser, Span, StackAnalyzer, StackEnvironment,
     StackModifier, Token, UnresolvedAstArena,
     error::{CompileError, DiagnosticInfo},
-    get_eof_span,
+    get_eof_span, 
 };
+use crate::hfs::stack_analyzer_errors::StackAnalyzerWarning;
+use crate::stack_analyzer_warning;
 
 #[cfg(feature = "hfs-assert")]
 use crate::tools::hfs_assert::stack_assist::StackAssistant;
@@ -135,8 +137,19 @@ fn check_stack_assist(
 
 #[cfg(not(feature = "hfs-assert"))]
 fn check_stack_assist(
-    _env: StackEnvironment,
-    _diagnostic_info: &Rc<DiagnosticInfo>,
+    env: StackEnvironment,
+    diagnostic_info: &Rc<DiagnosticInfo>,
 ) -> Result<(), Box<dyn CompileError>> {
+    use crate::hfs::stack_analyzer_errors::StackAnalyzerWarningKind;
+
+    let span = env
+        .modifiers
+        .iter()
+        .find_map(|m| match m {
+            StackModifier::Pre(_, s) | StackModifier::Post(_, s) => Some(*s),
+        })
+        .unwrap_or_default();
+
+    stack_analyzer_warning!(StackAnalyzerWarningKind::FeatureNeeded("stack assistant".into(), "hfs-assert".into()), diagnostic_info, span);
     Ok(())
 }

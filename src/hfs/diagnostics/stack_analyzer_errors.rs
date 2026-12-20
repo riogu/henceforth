@@ -6,7 +6,7 @@ use crate::{
     hfs::{
         AstArena, ElaboratedType, Expression, FunctionDeclaration, Identifier, Operation, Span, Statement, TopLevelId, Type,
         VarDeclaration,
-        error::{CompileError, DebugInfo, Dumpable, Label, Snippet},
+        error::{CompileError, DebugInfo, DiagnosticKind, Dumpable, Label, Snippet},
     },
     impl_display_for_error,
 };
@@ -26,6 +26,19 @@ impl Display for JumpKeyword {
             JumpKeyword::Return => write!(f, "return"),
         }
     }
+}
+
+#[derive(Debug)]
+pub enum StackAnalyzerWarningKind {
+    FeatureNeeded(String, String),
+}
+
+#[derive(Debug)]
+pub struct StackAnalyzerWarning {
+    pub kind: StackAnalyzerWarningKind,
+    pub path: PathBuf,
+    pub span: Span,
+    pub current_function: Option<String>,
 }
 
 #[derive(Debug)]
@@ -78,10 +91,63 @@ macro_rules! stack_analyzer_error {
         }))
     };
 }
+
+#[macro_export]
+macro_rules! stack_analyzer_warning {
+    ($kind:expr, $diag:expr, $span:expr) => {
+        $diag.warn(StackAnalyzerWarning {
+            kind: $kind,
+            path: $diag.path.clone(),
+            span: $span,
+            current_function: $diag.current_function.borrow().clone(),
+        })
+    };
+}
+
 impl StackAnalyzerError {
     pub fn dump_ast(arena: &AstArena) -> String {
         let functions = arena.functions.iter().map(|func| func.dump(arena).to_string()).collect::<Vec<String>>().join("\n");
         format!("{}", functions)
+    }
+}
+
+impl_display_for_error!(StackAnalyzerWarning);
+
+impl CompileError for StackAnalyzerWarning {
+    fn get_kind(&self) -> DiagnosticKind {
+        DiagnosticKind::Warning
+    }
+
+    fn get_debug_info(&self) -> DebugInfo {
+        DebugInfo::default()
+    }
+
+    fn get_span(&self) -> Span {
+        self.span
+    }
+
+    fn message(&self) -> String {
+        match &self.kind {
+            StackAnalyzerWarningKind::FeatureNeeded(item, feature) => {
+                format!("{} is unsupported without `--features {}`", item, feature)
+            },
+        }
+    }
+
+    fn snippets(&self) -> Vec<Snippet> {
+        vec![Snippet::new(
+            self.path.clone(),
+            vec![Label {
+                span: self.span,
+                message: match &self.kind {
+                    StackAnalyzerWarningKind::FeatureNeeded(_, _) => None,
+                },
+            }],
+        )]
+    }
+
+    fn current_function(&self) -> Option<String> {
+        self.current_function.clone()
     }
 }
 
